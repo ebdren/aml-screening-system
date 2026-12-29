@@ -64,7 +64,7 @@ async function render() {
   const body = await PAGES[S.page]();
   $('#app').replaceChildren(h('div', { class: 'shell' },
     h('aside', { class: 'side' }, h('div', { class: 'brand' }, h('img', { class: 'clogo', src: '/static/client_logo.png', width: 416, height: 61, alt: 'Arab African Investment Management' }), t('title'), h('span', { class: 'demo' }, t('demo'))),
-      h('nav', {}, NAV[S.role].map(p => h('button', { 'aria-current': S.page === p ? 'page' : null, onclick: guard(async () => { S.page = p; await render(); scrollTo(0, 0); }) }, t('n_' + p), count[p] ? h('span', { class: 'cnt' + (p === 'err' ? ' red' : '') }, count[p]) : null))),
+      h('nav', {}, NAV[S.role].map(p => h('button', { 'aria-current': S.page === p ? 'page' : null, onclick: guard(async () => { S.page = p; S.banAdd = false; await render(); scrollTo(0, 0); }) }, t('n_' + p), count[p] ? h('span', { class: 'cnt' + (p === 'err' ? ' red' : '') }, count[p]) : null))),
       h('div', { class: 'foot' }, h('span', { class: 'mut sm' }, t('who_' + S.role)), h('button', { class: 'btn', onclick: lang }, t('lang')), h('button', { class: 'btn', onclick: guard(async () => { await api('logout', {}); S.role = null; login(); }) }, t('out')))),
     h('main', {}, me.broken && h('div', { class: 'bar alert', role: 'alert' }, t('brokenBar')), me.stale && h('div', { class: 'bar alert', role: 'alert' }, t('staleBar')),
       me.role === 'officer' && h('div', { class: 'bar' }, h('span', { class: 'mut' }, t('bar')), me.sources.filter(s => s.id !== 'manual').map(s => h('span', {}, s['label_' + S.lang], ' ', when(s.verified_at), s.file_date ? h('span', { class: 'mut' }, ' (', t('fileDate'), ' ', num(s.file_date), ')') : null))),
@@ -119,15 +119,21 @@ const PAGES = {
       h('div', { class: 'card' }, h('h2', {}, t('hist')), table([t('date'), t('src'), t('status'), t('recs'), t('added'), t('changed'), t('missing')], r.map(v => [when(v.at), src(v.source), [v.status === 'applied' ? pill('clear', t('applied')) : pill('match', t('rejected')), v.reason && h('div', { class: 'sm' }, t('E_' + v.reason))], num(v.count ?? ''), ...(v.status === 'applied' ? [num(v.added), num(v.changed), num(v.missing)] : ['', '', ''])])))];
   },
   async ban() {
-    const f = {}, err = h('p', { class: 'err', role: 'alert' }), i = (k, a) => f[k] = h('input', { autocomplete: 'off', ...a }), res = h('div'), q = h('input', { type: 'search', 'aria-label': t('search'), dir: 'auto' });
+    const f = {}, err = h('p', { class: 'err', role: 'alert' }), i = (k, a) => f[k] = h('input', { autocomplete: 'off', ...a });
+    const banForm = h('form', { class: 'card', novalidate: true, onsubmit: guard(async () => { err.textContent = ''; try { const r = await api('bans', { name_ar: f.ar.value, name_en: f.en.value, id_no: f.id.value, reason: f.reason.value, reference: f.ref.value }); S.banAdd = false; await render(); toast(t('bannedOk') + r.held); } catch (e) { err.textContent = e.message; } }) },
+      h('div', { class: 'cols' }, field(t('ar'), i('ar', { dir: 'rtl' })), field(t('en'), i('en', { dir: 'ltr' }), t('opt')), field(t('nid'), i('id', { dir: 'ltr' }), t('opt')), field(t('prosRef'), i('ref', { dir: 'ltr' }))), field(t('reason'), f.reason = h('textarea', { dir: 'auto' })), err, h('button', { class: 'btn red' }, t('addBan')));
+    if (S.banAdd) {
+      setTimeout(() => f.ar && f.ar.focus(), 0);
+      return [head(t('addBan'), t('banP'), h('button', { class: 'btn', type: 'button', onclick: () => { S.banAdd = false; render(); } }, t('back'))), banForm];
+    }
+    const res = h('div'), q = h('input', { type: 'search', 'aria-label': t('search'), dir: 'auto' });
     const load = async (s = '') => { const d = await api('persons?q=' + encodeURIComponent(q.value) + '&status=' + s); return d; };
     const show = async () => { const d = await load(); res.replaceChildren(h('p', { class: 'mut sm' }, t('showing'), ' ', num(d.rows.length), ' ', t('of'), ' ', num(d.total)), ptable(d.rows)); };
     let deb; q.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => show().catch(e => toast(e.message, true)), 250); });
     const pend = (await api('persons?status=lift_proposed')).rows; await show();
-    return [head(t('n_ban'), t('banP')), pend.length ? h('div', { class: 'card' }, h('h2', {}, t('liftsH')), ptable(pend)) : null,
-      h('div', {},
-        h('form', { class: 'card', novalidate: true, onsubmit: guard(async () => { err.textContent = ''; try { const r = await api('bans', { name_ar: f.ar.value, name_en: f.en.value, id_no: f.id.value, reason: f.reason.value, reference: f.ref.value }); await render(); toast(t('bannedOk') + r.held); } catch (e) { err.textContent = e.message; } }) },
-          h('h2', {}, t('addBan')), h('div', { class: 'cols' }, field(t('ar'), i('ar', { dir: 'rtl' })), field(t('en'), i('en', { dir: 'ltr' }), t('opt')), field(t('nid'), i('id', { dir: 'ltr' }), t('opt')), field(t('prosRef'), i('ref', { dir: 'ltr' }))), field(t('reason'), f.reason = h('textarea', { dir: 'auto' })), err, h('button', { class: 'btn red' }, t('addBan'))), h('div', { class: 'card' }, h('h2', {}, t('search')), q, res))];
+    return [head(t('n_ban'), t('banP'), h('button', { class: 'btn red', type: 'button', onclick: () => { S.banAdd = true; render(); } }, t('newBan'))),
+      pend.length ? h('div', { class: 'card' }, h('h2', {}, t('liftsH')), ptable(pend)) : null,
+      h('div', { class: 'card' }, h('h2', {}, t('search')), q, res)];
   },
   async audit() {
     const d = await api('audit');
