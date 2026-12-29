@@ -1,0 +1,24 @@
+void schedule.aml_sync()
+{
+	// Brings the AML officer's decisions back to Zoho. Schedule: every hour. Can also be run by hand.
+	// Takes only requests that are still waiting: AML Status is empty.
+	// Demo limits: only requests of this owner, and only from AMLR-0035 on. Older requests are never sent out.
+	ownerName = "Ahmed Elsokary";
+	firstId = 7553010000008593025;
+	query = Map();
+	query.put("fields","Owner,AML_Status");
+	query.put("sort_by","Created_Time");
+	query.put("sort_order","desc");
+	latest = zoho.crm.v8.getRecords("AML_Requests",query,1,50);
+	sent = 0;
+	for each  rec in latest
+	{
+		recId = rec.get("id").toLong();
+		if(recId >= firstId && rec.get("AML_Status") == null && rec.get("Owner").get("name") == ownerName)
+		{
+			automation.aml_screen(recId);
+			sent = sent + 1;
+		}
+	}
+	info "Requests checked again: " + sent;
+}

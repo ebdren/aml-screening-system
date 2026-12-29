@@ -1,0 +1,7 @@
+// Category: Automation. Name: aml_probe. Argument: requestId (Int)
+// Reads one request and prints it. Changes nothing. Used once, to see the real API names of the subform columns.
+void automation.aml_probe(Int requestId)
+{
+	rec = zoho.crm.v8.getRecordById("AML_Requests",requestId);
+	info rec.get("Benefiters_Details");
+}

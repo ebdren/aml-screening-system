@@ -1,0 +1,7 @@
+.venv
+var
+.env
+tests
+zoho
+__pycache__
+.pytest_cache

@@ -1,0 +1,7 @@
+.env
+.git
+.venv
+var
+tests
+zoho
+**/__pycache__

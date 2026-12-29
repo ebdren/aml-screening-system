@@ -1,0 +1,162 @@
+void automation.aml_screen(Int requestId)
+{
+	// Category: Automation. Name: aml_screen. Argument: requestId (Int) = AML Request Id
+	// Sends every person in "Benefiters Details" to the AML system and writes a status next to each one.
+	// Approved     = not found on any list, or cleared by the AML officer
+	// Rejected     = the AML officer confirmed the match (never written by the system alone)
+	// Under Review = everything else, including any failure
+	// Decision Status belongs to the "AML Request Process" blueprint, so this function never writes it.
+	moduleName = "AML_Requests";
+	subform = "Benefiters_Details";
+	fName = "Full_Name";
+	fType = "ID_Type";
+	fNumber = "ID_Number";
+	fRowStatus = "Status";
+	baseUrl = "https://aml-demo-production-0245d508.up.railway.app";
+	noTriggers = Map();
+	noTriggers.put("trigger",List());
+	problem = "";
+	answers = Map();
+	rows = List();
+	try
+	{
+		rec = zoho.crm.v8.getRecordById(moduleName,requestId);
+		if(rec.get(subform) != null)
+		{
+			rows = rec.get(subform);
+		}
+		// Everybody goes to review first. If anything fails later, nobody is left looking approved.
+		safeRows = List();
+		people = List();
+		for each  row in rows
+		{
+			s = Map();
+			s.put("id",row.get("id"));
+			s.put(fRowStatus,"Under Review");
+			safeRows.add(s);
+			p = Map();
+			p.put("row_id",row.get("id").toString());
+			p.put("name",ifnull(row.get(fName),""));
+			p.put("id_no",ifnull(row.get(fNumber),"").toString());
+			p.put("id_type","nid");
+			if(ifnull(row.get(fType),"") == "Passport ID")
+			{
+				p.put("id_type","passport");
+			}
+			people.add(p);
+		}
+		safe = Map();
+		safe.put("AML_Status",null);
+		safe.put(subform,safeRows);
+		saved1 = zoho.crm.v8.updateRecord(moduleName,requestId,safe,noTriggers);
+		info saved1;
+		if(saved1.get("id") == null)
+		{
+			problem = "Zoho did not save the first update: " + saved1;
+		}
+		payload = Map();
+		payload.put("record_id",requestId.toString());
+		payload.put("people",people);
+		headerMap = Map();
+		headerMap.put("Content-Type","application/json");
+		headerMap.put("x-aml-key",zoho.crm.getOrgVariable("aml_shared_secret"));
+		response = invokeurl
+		[
+			url :baseUrl + "/api/zoho/screen-batch"
+			type :POST
+			body:payload.toString()
+			headers:headerMap
+			detailed:true
+		];
+		info "AML system answered " + response.get("responseCode");
+		if(response.get("responseCode").toString() == "200")
+		{
+			data = response.get("responseText").toString().toMap();
+			if(people.size() > 0 && data.get("count").toString() == people.size().toString())
+			{
+				for each  pm in data.get("people")
+				{
+					state = "Under Review";
+					if(pm.get("result") == "clear")
+					{
+						state = "Approved";
+					}
+					else if(pm.get("result") == "match" && pm.get("decided").toString() == "true")
+					{
+						state = "Rejected";
+					}
+					answers.put(pm.get("row_id").toString(),state);
+				}
+			}
+			else
+			{
+				problem = "The number of people checked is not the number sent";
+			}
+		}
+		else
+		{
+			problem = "The AML system answered " + response.get("responseCode");
+		}
+		if(problem == "")
+		{
+			approved = 0;
+			rejected = 0;
+			doneRows = List();
+			for each  row2 in rows
+			{
+				one = ifnull(answers.get(row2.get("id").toString()),"Under Review");
+				if(one == "Approved")
+				{
+					approved = approved + 1;
+				}
+				if(one == "Rejected")
+				{
+					rejected = rejected + 1;
+				}
+				d = Map();
+				d.put("id",row2.get("id"));
+				d.put(fRowStatus,one);
+				doneRows.add(d);
+			}
+			done = Map();
+			done.put(subform,doneRows);
+			// The request is finished only when nobody is left under review.
+			if(approved + rejected == rows.size())
+			{
+				if(rejected == 0)
+				{
+					done.put("AML_Status","Fully Approved");
+				}
+				else if(approved == 0)
+				{
+					done.put("AML_Status","Fully Rejected");
+				}
+				else
+				{
+					done.put("AML_Status","Partially Rejected");
+				}
+			}
+			saved2 = zoho.crm.v8.updateRecord(moduleName,requestId,done,noTriggers);
+			info saved2;
+			if(saved2.get("id") == null)
+			{
+				problem = "Zoho did not save the result: " + saved2;
+			}
+		}
+	}
+	catch (e)
+	{
+		problem = e.message;
+	}
+	if(problem != "")
+	{
+		info "AML ERROR: " + problem;
+		sendmail
+		[
+			from :zoho.loginuserid
+			to :zoho.loginuserid
+			subject :"AML check did not finish"
+			message :"AML Request " + requestId + " stays under review. Reason: " + problem
+		]
+	}
+}
